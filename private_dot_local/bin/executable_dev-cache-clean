@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# Trim two disk caches that nothing else ever trims (~/.zshrc and ~/.bashrc
+# point them at ~/.cache so they stay out of the RAM-backed /tmp):
+#   NODE_COMPILE_CACHE  Node's compiled-script cache. Node never evicts entries,
+#                       so every node_modules, worktree and Node version adds more
+#                       (it had grown to 112 GB / 1.4 million files).
+#   CLAUDE_CODE_TMPDIR  Claude Code session scratch folders: site builds, git
+#                       clones, node_modules (it had grown to 124 GB).
+# Deletes compile-cache files not read or written for DAYS days, and whole
+# scratch folders in which nothing changed for DAYS days. Folders a running
+# process is working in are always kept. Run weekly by dev-cache-clean.timer.
+#
+# Usage: dev-cache-clean [--days N] [--dry-run]     (default: 7 days)
+set -uo pipefail
+
+days=7 dry=0
+while (($#)); do
+  case $1 in
+    --days) days=${2:?--days needs a number}; shift 2 ;;
+    --dry-run) dry=1; shift ;;
+    *) echo "usage: dev-cache-clean [--days N] [--dry-run]" >&2; exit 2 ;;
+  esac
+done
+[[ $days =~ ^[0-9]+$ ]] || { echo "--days must be a whole number" >&2; exit 2; }
+
+compile="${NODE_COMPILE_CACHE:-$HOME/.cache/node-compile-cache}"
+scratch="${CLAUDE_CODE_TMPDIR:-$HOME/.cache/claude-tmp}"
+
+size() { du -sh "$1" 2>/dev/null | cut -f1; }
+
+# Working directories of this user's processes: a scratch folder holding one
+# of them is in use, however old its files are.
+mapfile -t cwds < <(for p in /proc/[0-9]*; do
+  [[ -O $p ]] && readlink "$p/cwd" 2>/dev/null
+done | sort -u)
+in_use() {
+  local c
+  for c in "${cwds[@]}"; do [[ $c == "$1" || $c == "$1"/* ]] && return 0; done
+  return 1
+}
+
+# 1. Node compile cache: per-file, by last access (atime; relatime updates it
+#    at least once a day) and last write.
+if [[ -d $compile ]]; then
+  before=$(size "$compile")
+  if ((dry)); then
+    find "$compile" -type f -atime +"$days" -mtime +"$days" -printf '%s\n' |
+      awk -v d="$compile" '{s+=$1; n++} END {printf "would delete %d files (%.1f GB) in %s\n", n, s/1e9, d}'
+  else
+    find "$compile" -type f -atime +"$days" -mtime +"$days" -delete
+    find "$compile" -mindepth 1 -type d -empty -delete
+    echo "node compile cache: $before -> $(size "$compile")"
+  fi
+fi
+
+# 2. Claude Code scratch: one folder per session, at claude-<uid>/<project>/<session>
+#    (claude-<uid>/s/<id> for sessions outside a project). Anything else at the
+#    top level is a one-off temp folder and is judged as a whole.
+if [[ -d $scratch ]]; then
+  before=$(size "$scratch")
+  shopt -s nullglob
+  candidates=()
+  for top in "$scratch"/*; do
+    if [[ -d $top && ${top##*/} == claude-[0-9]* ]]; then
+      candidates+=("$top"/*/*)
+    else
+      candidates+=("$top")
+    fi
+  done
+  removed=0
+  for dir in "${candidates[@]}"; do
+    in_use "$dir" && continue
+    # Keep it if any file or folder inside changed in the last DAYS days.
+    [[ -n $(find "$dir" -mtime -"$days" -print -quit 2>/dev/null) ]] && continue
+    if ((dry)); then
+      printf 'would delete %6s  %s\n' "$(size "$dir")" "${dir#"$scratch"/}"
+    else
+      chmod -R u+w "$dir" 2>/dev/null   # git packs and Go module caches are read-only
+      rm -rf "$dir"
+    fi
+    ((removed++))
+  done
+  # Drop project folders left empty.
+  ((dry)) || find "$scratch" -mindepth 2 -maxdepth 2 -type d -empty -delete
+  ((dry)) || echo "claude scratch: $before -> $(size "$scratch") ($removed folders removed)"
+fi
