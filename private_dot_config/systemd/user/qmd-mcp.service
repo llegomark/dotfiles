@@ -1,0 +1,20 @@
+[Unit]
+Description=QMD MCP server shared by all Claude Code sessions (http://localhost:8181/mcp)
+Documentation=https://github.com/tobi/qmd
+After=default.target
+
+[Service]
+# One server, one copy of the models (embedding, reranker, query expansion),
+# in place of a stdio `qmd mcp` per Claude session that each loaded their own.
+# qmd frees the models itself after 5 minutes without searches.
+ExecStart=%h/.local/bin/qmd mcp --http --port 8181
+# Listens on localhost only (qmd's default) and checks Origin/Host headers.
+Restart=always
+RestartSec=2
+# If qmd ever runs away, only qmd is reclaimed or OOM-killed (and restarted),
+# never Claude, Ghostty or the desktop. Normal use: ~1 GB RAM plus GPU memory.
+MemoryHigh=4G
+MemoryMax=5G
+
+[Install]
+WantedBy=default.target
