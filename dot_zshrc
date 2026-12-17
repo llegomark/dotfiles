@@ -121,3 +121,7 @@ export CHROME_PATH=/usr/bin/google-chrome-stable   # the browser scripts/check-p
 export CLAUDE_CODE_TMPDIR="$HOME/.cache/claude-tmp"
 export NODE_COMPILE_CACHE="$HOME/.cache/node-compile-cache"
 mkdir -p "$CLAUDE_CODE_TMPDIR" "$NODE_COMPILE_CACHE"
+
+
+# Added by Antigravity CLI installer
+export PATH="/home/linuxdev/.local/bin:$PATH"

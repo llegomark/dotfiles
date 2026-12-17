@@ -160,3 +160,7 @@ export GITHUB_PERSONAL_ACCESS_TOKEN="$(gh auth token 2>/dev/null)"
 
 # --- ble.sh: switch on (keep this last) ---------------------------------------
 [[ ${BLE_VERSION-} ]] && ble-attach
+
+
+# Added by Antigravity CLI installer
+export PATH="/home/linuxdev/.local/bin:$PATH"
