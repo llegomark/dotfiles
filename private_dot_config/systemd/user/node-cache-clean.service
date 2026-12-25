@@ -1,0 +1,9 @@
+[Unit]
+Description=Trim Node compile cache files unused for a day
+
+[Service]
+Type=oneshot
+Environment=NODE_COMPILE_CACHE=%h/.cache/node-compile-cache
+ExecStart=%h/.local/bin/dev-cache-clean --compile-only --days 1
+Nice=19
+IOSchedulingClass=idle

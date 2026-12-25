@@ -9,16 +9,19 @@
 # Deletes compile-cache files not read or written for DAYS days, and whole
 # scratch folders in which nothing changed for DAYS days. Folders a running
 # process is working in are always kept. Run weekly by dev-cache-clean.timer.
+# --compile-only trims the compile cache alone: node-cache-clean.timer runs it
+# daily with --days 1, since the cache grew from 26 GB to 50 GB in four days.
 #
-# Usage: dev-cache-clean [--days N] [--dry-run]     (default: 7 days)
+# Usage: dev-cache-clean [--days N] [--compile-only] [--dry-run]   (default: 7 days)
 set -uo pipefail
 
-days=7 dry=0
+days=7 dry=0 compile_only=0
 while (($#)); do
   case $1 in
     --days) days=${2:?--days needs a number}; shift 2 ;;
     --dry-run) dry=1; shift ;;
-    *) echo "usage: dev-cache-clean [--days N] [--dry-run]" >&2; exit 2 ;;
+    --compile-only) compile_only=1; shift ;;
+    *) echo "usage: dev-cache-clean [--days N] [--compile-only] [--dry-run]" >&2; exit 2 ;;
   esac
 done
 [[ $days =~ ^[0-9]+$ ]] || { echo "--days must be a whole number" >&2; exit 2; }
@@ -40,14 +43,16 @@ in_use() {
 }
 
 # 1. Node compile cache: per-file, by last access (atime; relatime updates it
-#    at least once a day) and last write.
+#    at least once a day) and last write. In minutes, since find's -atime +1
+#    means two whole days, not one.
+mins=$((10#$days * 1440))
 if [[ -d $compile ]]; then
   before=$(size "$compile")
   if ((dry)); then
-    find "$compile" -type f -atime +"$days" -mtime +"$days" -printf '%s\n' |
+    find "$compile" -type f -amin +"$mins" -mmin +"$mins" -printf '%s\n' |
       awk -v d="$compile" '{s+=$1; n++} END {printf "would delete %d files (%.1f GB) in %s\n", n, s/1e9, d}'
   else
-    find "$compile" -type f -atime +"$days" -mtime +"$days" -delete
+    find "$compile" -type f -amin +"$mins" -mmin +"$mins" -delete
     find "$compile" -mindepth 1 -type d -empty -delete
     echo "node compile cache: $before -> $(size "$compile")"
   fi
@@ -56,7 +61,7 @@ fi
 # 2. Claude Code scratch: one folder per session, at claude-<uid>/<project>/<session>
 #    (claude-<uid>/s/<id> for sessions outside a project). Anything else at the
 #    top level is a one-off temp folder and is judged as a whole.
-if [[ -d $scratch ]]; then
+if ((!compile_only)) && [[ -d $scratch ]]; then
   before=$(size "$scratch")
   shopt -s nullglob
   candidates=()
