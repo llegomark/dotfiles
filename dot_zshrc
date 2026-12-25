@@ -52,6 +52,11 @@ alias c='claude'
 alias o='codex'
 alias oc='opencode --auto'   # opencode's equivalent of --dangerously-skip-permissions
 
+# Claude Code on a second account: its own login, settings and history in ~/.claude-team
+claude-team() {
+  CLAUDE_CONFIG_DIR="$HOME/.claude-team" claude "$@"
+}
+
 # Jump to the NASH site repo and start Claude Code there (extra args go to claude)
 nash() {
   cd ~/Documents/github/tanstack-start-nash-reviewer && claude "$@"
