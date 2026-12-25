@@ -1,0 +1,8 @@
+[Unit]
+Description=Delete Codex versions that are no longer the current one
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/codex-old-clean
+Nice=19
+IOSchedulingClass=idle

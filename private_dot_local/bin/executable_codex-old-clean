@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Delete the Codex versions that are no longer the current one.
+# Codex's installer removes older versions itself but always keeps the previous
+# one, about 490 MB, in each of its two package folders, and has no setting for
+# it. This keeps only the version each "current" link names.
+# A version a running program still uses is kept until a later run, and a folder
+# whose installer is at work (it holds install.lock) is skipped.
+# Run daily by codex-old-clean.timer.
+#
+# Usage: codex-old-clean [--dry-run]
+set -uo pipefail
+shopt -s nullglob
+
+dry=0
+case "${1:-}" in
+  "") ;;
+  --dry-run) dry=1 ;;
+  *) echo "usage: codex-old-clean [--dry-run]" >&2; exit 2 ;;
+esac
+packages="${CODEX_HOME:-$HOME/.codex}/packages"
+
+# True when a program runs from, works in, or has open a file of folder $1.
+# One find reads every link at once: a readlink for each took half a minute,
+# and a program could start or stop meanwhile.
+in_use() {
+  find /proc/[0-9]*/{exe,cwd,fd} -maxdepth 1 -type l -printf '%l\n' 2>/dev/null |
+    awk -v dir="$1" '$0 == dir || index($0, dir "/") == 1 { found = 1 } END { exit !found }'
+  # awk's answer alone: find always fails on the programs of other users.
+  return "${PIPESTATUS[1]}"
+}
+
+for root in "$packages"/standalone "$packages"/app-server-daemon; do
+  name=${root##*/}
+  [[ -d $root/releases && ! -L $root && ! -L $root/releases ]] || continue
+  releases=$(cd -P "$root/releases" && pwd) || continue
+
+  exec 9>>"$root/install.lock"
+  flock -n 9 || { echo "$name: an install is running, skipped"; continue; }
+
+  # Without a working current version, delete nothing.
+  current=$(cd -P "$root/current" 2>/dev/null && pwd)
+  if [[ ${current%/*} != "$releases" || ! -x $current/bin/codex ]]; then
+    echo "$name: no working current version, skipped" >&2
+    continue
+  fi
+
+  for dir in "$releases"/*/; do
+    dir=${dir%/} version=${dir##*/}
+    [[ $dir != "$current" && ! -L $dir && $version =~ ^[0-9]+\.[0-9]+\.[0-9]+ && -f $dir/codex-package.json ]] || continue
+    if in_use "$dir"; then
+      echo "$name: $version is still in use, kept for now"
+    elif ((dry)); then
+      echo "$name: would delete $version ($(du -sh "$dir" | cut -f1))"
+    else
+      rm -rf -- "$dir" && echo "$name: deleted $version"
+    fi
+  done
+  echo "$name: current is ${current##*/}"
+done
