@@ -15,3 +15,6 @@ quit-after-last-window-closed = false
 # Nerd Font: adds the icons used by the starship prompt and eza.
 # Needs the ttf-jetbrains-mono-nerd package.
 font-family = "JetBrainsMono Nerd Font"
+
+# Color theme. Browse others with: ghostty +list-themes
+theme = Everforest Dark Med
