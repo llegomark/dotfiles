@@ -5,6 +5,6 @@ Description=Trim Node compile cache and Claude Code scratch folders
 Type=oneshot
 Environment=NODE_COMPILE_CACHE=%h/.cache/node-compile-cache
 Environment=CLAUDE_CODE_TMPDIR=%h/.cache/claude-tmp
-ExecStart=%h/.local/bin/dev-cache-clean --days 7
+ExecStart=%h/.local/bin/dev-cache-clean --days 3
 Nice=19
 IOSchedulingClass=idle
